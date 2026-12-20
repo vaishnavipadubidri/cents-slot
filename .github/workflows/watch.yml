@@ -1,0 +1,63 @@
+name: centest-slot-watcher
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "loop = run continuously, test = send one test alert"
+        default: "loop"
+  schedule:
+    - cron: "17 */6 * * *"   # safety net: restarts the loop if the chain ever breaks
+
+# Only one watcher runs at a time; the next one waits instead of overlapping.
+concurrency:
+  group: slot-watcher
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Carry the "already alerted" state across restarts.
+      - name: Restore state
+        uses: actions/cache@v4
+        with:
+          path: state.json
+          key: slot-state-${{ github.run_id }}
+          restore-keys: |
+            slot-state-
+
+      - name: Run watcher
+        env:
+          WATCH_URL: ${{ secrets.WATCH_URL }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          CHECK_EVERY_SEC: "60"
+          MAX_MINUTES: "330"      # run ~5.5h, then restart (stays under the 6h limit)
+        run: |
+          if [ "${{ github.event.inputs.mode }}" = "test" ]; then
+            python slot_watcher.py test
+          else
+            python slot_watcher.py loop
+          fi
+
+      # Keep it going: start the next run (skipped for a manual test).
+      - name: Restart the watcher
+        if: ${{ always() && github.event.inputs.mode != 'test' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run watch.yml -f mode=loop --repo ${{ github.repository }}

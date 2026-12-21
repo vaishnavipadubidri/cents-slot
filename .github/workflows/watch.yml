@@ -9,9 +9,10 @@ on:
   schedule:
     - cron: "17 */6 * * *"   # safety net: restarts the loop if the chain ever breaks
 
-# Only one watcher runs at a time; the next one waits instead of overlapping.
+# Only one loop runs at a time; a "test" run uses its own group so it fires
+# immediately instead of waiting behind the running loop.
 concurrency:
-  group: slot-watcher
+  group: slot-watcher-${{ github.event.inputs.mode || 'loop' }}
   cancel-in-progress: false
 
 permissions:
@@ -46,7 +47,7 @@ jobs:
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
-          CHECK_EVERY_SEC: "60"
+          CHECK_EVERY_SEC: "30"
           MAX_MINUTES: "330"      # run ~5.5h, then restart (stays under the 6h limit)
         run: |
           if [ "${{ github.event.inputs.mode }}" = "test" ]; then
